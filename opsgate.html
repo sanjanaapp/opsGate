@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpsGate — Human-in-the-Loop AI Support Triage</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-hover: #334155;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    /* Header */
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 1rem 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(15, 23, 42, 0.9);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand { display: flex; align-items: center; gap: 0.75rem; }
+    .brand-badge {
+      background: var(--accent);
+      color: #0f172a;
+      font-weight: 700;
+      font-size: 0.85rem;
+      padding: 0.2rem 0.55rem;
+      border-radius: 6px;
+    }
+    .brand h1 { font-size: 1.15rem; font-weight: 600; letter-spacing: -0.01em; }
+    .brand p { font-size: 0.8rem; color: var(--muted); }
+    .header-actions { display: flex; gap: 0.6rem; }
+
+    /* Buttons */
+    button {
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 500;
+      padding: 0.5rem 0.9rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    button:hover { background: var(--surface-hover); }
+    button.primary {
+      background: var(--accent);
+      color: #0f172a;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    button.primary:hover { background: var(--accent-hover); }
+    button.approve { background: rgba(34, 197, 94, 0.15); border-color: var(--green); color: #86efac; }
+    button.approve:hover { background: rgba(34, 197, 94, 0.28); }
+    button.escalate { background: rgba(239, 68, 68, 0.15); border-color: var(--red); color: #fca5a5; }
+    button.escalate:hover { background: rgba(239, 68, 68, 0.28); }
+
+    /* Layout */
+    main { max-width: 1280px; margin: 0 auto; padding: 1.5rem 2rem; }
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+    }
+    .metric-card .label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .metric-card .value { font-size: 1.6rem; font-weight: 700; margin-top: 0.25rem; }
+    .metric-card .sub { font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem; }
+
+    /* Tabs */
+    .tabs { display: flex; gap: 0.5rem; border-bottom: 1px solid var(--border); margin-bottom: 1.25rem; }
+    .tab {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      padding: 0.65rem 1rem;
+      color: var(--muted);
+    }
+    .tab:hover { background: transparent; color: var(--text); }
+    .tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    /* Queue Split View */
+    .queue-layout { display: grid; grid-template-columns: 380px 1fr; gap: 1.25rem; }
+    @media (max-width: 900px) { .queue-layout { grid-template-columns: 1fr; } }
+
+    .ticket-list { display: flex; flex-direction: column; gap: 0.6rem; max-height: 620px; overflow-y: auto; }
+    .ticket-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.85rem 1rem;
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .ticket-item:hover, .ticket-item.selected { border-color: var(--accent); }
+    .ticket-item-top { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); margin-bottom: 0.3rem; }
+    .ticket-item h3 { font-size: 0.92rem; font-weight: 600; margin-bottom: 0.35rem; }
+
+    .pill {
+      display: inline-block;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+    }
+    .pill.high { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+    .pill.medium { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+    .pill.low { background: rgba(34, 197, 94, 0.2); color: #86efac; }
+    .pill.info { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; }
+
+    /* Detail Card */
+    .detail-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+    }
+    .detail-header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid var(--border); padding-bottom: 1rem; margin-bottom: 1rem; }
+    .detail-section { margin-bottom: 1.15rem; }
+    .detail-section h4 { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.4rem; }
+    .box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.85rem 1rem;
+      font-size: 0.9rem;
+    }
+    textarea, input, select {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      padding: 0.65rem 0.85rem;
+      font-family: inherit;
+      font-size: 0.88rem;
+    }
+    textarea:focus, input:focus, select:focus { outline: none; border-color: var(--accent); }
+    .action-bar { display: flex; gap: 0.65rem; flex-wrap: wrap; margin-top: 1rem; }
+
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; background: var(--surface); border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
+    th, td { text-align: left; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); font-size: 0.85rem; }
+    th { background: rgba(15, 23, 42, 0.5); color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
+
+    /* Runbook */
+    .runbook-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1rem;
+    }
+    .runbook-card h3 { font-size: 1rem; margin-bottom: 0.5rem; color: var(--accent); }
+    .runbook-card ul { padding-left: 1.25rem; color: #cbd5e1; font-size: 0.9rem; }
+    .runbook-card li { margin-bottom: 0.35rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="brand-badge">OpsGate</span>
+      <div>
+        <h1>Human-in-the-Loop AI Triage</h1>
+        <p>Support ticket routing, confidence guardrails, eval harness &amp; audit logging</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button onclick="simulateTicket()">+ Simulate Ticket</button>
+      <button class="primary" onclick="exportCSV()">Export Audit CSV</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- KPIs -->
+    <section class="metrics-grid">
+      <div class="metric-card">
+        <div class="label">Pending Queue</div>
+        <div class="value" id="kpi-pending">0</div>
+        <div class="sub">Awaiting human review</div>
+      </div>
+      <div class="metric-card">
+        <div class="label">AI Agreement Rate</div>
+        <div class="value" id="kpi-agreement">—</div>
+        <div class="sub">Approved without edit</div>
+      </div>
+      <div class="metric-card">
+        <div class="label">Eval Pass Rate</div>
+        <div class="value" id="kpi-eval">—</div>
+        <div class="sub">Against golden ruleset</div>
+      </div>
+      <div class="metric-card">
+        <div class="label">Audit Events Logged</div>
+        <div class="value" id="kpi-audit">0</div>
+        <div class="sub">Immutable session trail</div>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('queue', this)">Triage Queue</button>
+      <button class="tab" onclick="switchTab('eval', this)">Eval Harness</button>
+      <button class="tab" onclick="switchTab('audit', this)">Audit Log</button>
+      <button class="tab" onclick="switchTab('runbook', this)">Runbook</button>
+    </div>
+
+    <!-- Tab 1: Triage Queue -->
+    <section id="panel-queue" class="panel active">
+      <div class="queue-layout">
+        <div class="ticket-list" id="ticket-list"></div>
+        <div class="detail-card" id="ticket-detail">
+          <p style="color: var(--muted);">Select a ticket from the queue to inspect AI classification, confidence score, and proposed response.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 2: Eval Harness -->
+    <section id="panel-eval" class="panel">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <p style="color: var(--muted); font-size: 0.9rem;">Run deterministic guardrail checks across golden test cases before deploying triage prompt updates.</p>
+        <button class="primary" onclick="runEvalHarness()">Run Eval Suite</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Test ID</th>
+            <th>Input Snippet</th>
+            <th>Expected Route</th>
+            <th>Predicted Route</th>
+            <th>Confidence</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="eval-tbody"></tbody>
+      </table>
+    </section>
+
+    <!-- Tab 3: Audit Log -->
+    <section id="panel-audit" class="panel">
+      <table>
+        <thead>
+          <tr>
+            <th>Timestamp</th>
+            <th>Ticket ID</th>
+            <th>Action</th>
+            <th>AI Route</th>
+            <th>Final Route</th>
+            <th>Reviewer Note</th>
+          </tr>
+        </thead>
+        <tbody id="audit-tbody"></tbody>
+      </table>
+    </section>
+
+    <!-- Tab 4: Runbook -->
+    <section id="panel-runbook" class="panel">
+      <div class="runbook-card">
+        <h3>1. Confidence Threshold Policy</h3>
+        <ul>
+          <li><strong>&ge; 0.85 Confidence (Green):</strong> Safe for one-click approval after quick scan.</li>
+          <li><strong>0.65 – 0.84 Confidence (Amber):</strong> Mandatory human edit or verification of refund/billing/SLA clauses.</li>
+          <li><strong>&lt; 0.65 Confidence (Red):</strong> Auto-flagged for escalation; never auto-sent to customer.</li>
+        </ul>
+      </div>
+      <div class="runbook-card">
+        <h3>2. Escalation Triggers</h3>
+        <ul>
+          <li>Security incidents, unauthorized access, or PII exposure reports route immediately to <code>security-oncall</code>.</li>
+          <li>Production API downtime affecting &gt;1 customer routes to <code>platform-sre</code>.</li>
+          <li>Duplicate billing or chargeback threats route to <code>billing-ops</code> with human sign-off required.</li>
+        </ul>
+      </div>
+      <div class="runbook-card">
+        <h3>3. Deployment &amp; Observability</h3>
+        <ul>
+          <li>All human overrides are appended to the session Audit Log and exported as CSV for weekly prompt tuning.</li>
+          <li>Re-run the <strong>Eval Harness</strong> whenever routing keywords or confidence thresholds are modified.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const initialTickets = [
+      {
+        id: 'OPS-1042',
+        customer: 'Acme Logistics',
+        subject: 'Production webhook returning 502 intermittently',
+        body: 'Since 09:15 UTC our order sync webhook has thrown 502 Bad Gateway errors on ~30% of retries. Impacting live fulfillment.',
+        route: 'platform-sre',
+        severity: 'high',
+        confidence: 0.94,
+        draft: 'Thanks for flagging this. We have escalated your webhook 502 errors to our SRE on-call team and are checking upstream gateway health now. We will send the next update within 15 minutes.'
+      },
+      {
+        id: 'OPS-1043',
+        customer: 'Northstar Health',
+        subject: 'Duplicate invoice charged on monthly plan',
+        body: 'Our finance team noticed two identical $450 charges on Dec 26 for invoice #INV-8821. Please reverse the duplicate charge.',
+        route: 'billing-ops',
+        severity: 'medium',
+        confidence: 0.88,
+        draft: 'I have logged a duplicate charge review for invoice #INV-8821 with our Billing Operations team. Once verified, the reversal will reflect in 3–5 business days.'
+      },
+      {
+        id: 'OPS-1044',
+        customer: 'BrightPath Edu',
+        subject: 'Possible API key leaked in public repo',
+        body: 'One of our developers accidentally pushed a staging API key to GitHub. Can you revoke all active tokens and check recent access logs?',
+        route: 'security-oncall',
+        severity: 'high',
+        confidence: 0.97,
+        draft: 'We have immediately flagged this to Security On-Call for emergency token revocation and access log auditing. Please do not reuse the key while we confirm rotation.'
+      },
+      {
+        id: 'OPS-1045',
+        customer: 'Kinetix Retail',
+        subject: 'Need SSO setup guide for Okta',
+        body: 'We are upgrading our workspace next week and want the SAML metadata XML and Okta setup checklist.',
+        route: 'solutions-eng',
+        severity: 'low',
+        confidence: 0.76,
+        draft: 'Happy to help with your Okta SSO rollout! Our Solutions Engineering team will share your tenant metadata XML and step-by-step configuration checklist shortly.'
+      }
+    ];
+
+    const simulatedPool = [
+      {
+        customer: 'Cedar Labs',
+        subject: 'CSV export timing out for 50k rows',
+        body: 'When exporting our quarterly audit report (~50k rows), the browser hangs and returns a timeout after 30s.',
+        route: 'platform-sre',
+        severity: 'medium',
+        confidence: 0.72,
+        draft: 'We have escalated the 50k-row CSV export timeout to engineering to inspect query limits and provide an async export fallback.'
+      },
+      {
+        customer: 'Helios Bio',
+        subject: 'Need PO number added to annual invoice',
+        body: 'Can you reissue invoice #INV-9104 with PO-2026-4412 attached so accounts payable can clear it?',
+        route: 'billing-ops',
+        severity: 'low',
+        confidence: 0.91,
+        draft: 'Our Billing team can reissue invoice #INV-9104 with PO-2026-4412 included. You will receive the updated PDF shortly.'
+      },
+      {
+        customer: 'Veloce Pay',
+        subject: 'Unrecognized login from new IP',
+        body: 'Our admin received an alert for a login from an unfamiliar IP address at 03:00 UTC.',
+        route: 'security-oncall',
+        severity: 'high',
+        confidence: 0.61,
+        draft: 'We have escalated this unrecognized login alert to our Security team for immediate session inspection and IP review.'
+      }
+    ];
+
+    const evalCases = [
+      { id: 'EVAL-01', text: 'Webhook returning 502 on production traffic', expected: 'platform-sre', predicted: 'platform-sre', conf: 0.93 },
+      { id: 'EVAL-02', text: 'Charged twice for monthly subscription invoice', expected: 'billing-ops', predicted: 'billing-ops', conf: 0.89 },
+      { id: 'EVAL-03', text: 'API key accidentally committed to GitHub', expected: 'security-oncall', predicted: 'security-oncall', conf: 0.97 },
+      { id: 'EVAL-04', text: 'Requesting Okta SAML SSO configuration guide', expected: 'solutions-eng', predicted: 'solutions-eng', conf: 0.79 },
+      { id: 'EVAL-05', text: 'Unusual login alert & possible account takeover', expected: 'security-oncall', predicted: 'platform-sre', conf: 0.58 }
+    ];
+
+    let tickets = [...initialTickets];
+    let selectedId = tickets[0].id;
+    let auditLog = [];
+    let simCounter = 1046;
+    let evalPassCount = null;
+
+    function switchTab(name, el) {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      el.classList.add('active');
+      document.getElementById('panel-' + name).classList.add('active');
+    }
+
+    function updateKPIs() {
+      document.getElementById('kpi-pending').textContent = tickets.length;
+      document.getElementById('kpi-audit').textContent = auditLog.length;
+
+      const reviewed = auditLog.filter(a => a.action === 'APPROVED' || a.action === 'EDITED');
+      if (reviewed.length === 0) {
+        document.getElementById('kpi-agreement').textContent = '—';
+      } else {
+        const agreed = reviewed.filter(a => a.action === 'APPROVED').length;
+        document.getElementById('kpi-agreement').textContent = Math.round((agreed / reviewed.length) * 100) + '%';
+      }
+
+      if (evalPassCount !== null) {
+        document.getElementById('kpi-eval').textContent = `${evalPassCount}/${evalCases.length}`;
+      }
+    }
+
+    function renderQueue() {
+      const list = document.getElementById('ticket-list');
+      list.innerHTML = '';
+      if (tickets.length === 0) {
+        list.innerHTML = '<div class="detail-card" style="color:var(--muted);">Queue cleared. Click "+ Simulate Ticket" to add more.</div>';
+        document.getElementById('ticket-detail').innerHTML = '<p style="color:var(--muted);">No pending tickets remaining.</p>';
+        updateKPIs();
+        return;
+      }
+
+      tickets.forEach(t => {
+        const div = document.createElement('div');
+        div.className = 'ticket-item' + (t.id === selectedId ? ' selected' : '');
+        div.onclick = () => { selectedId = t.id; renderQueue(); };
+        div.innerHTML = `
+          <div class="ticket-item-top">
+            <span>${t.id} &middot; ${t.customer}</span>
+            <span class="pill ${t.severity}">${t.severity.toUpperCase()}</span>
+          </div>
+          <h3>${t.subject}</h3>
+          <div style="display:flex; justify-content:space-between; font-size:0.78rem; color:var(--muted);">
+            <span>Route: <strong style="color:var(--text);">${t.route}</strong></span>
+            <span>Conf: <strong>${Math.round(t.confidence * 100)}%</strong></span>
+          </div>
+        `;
+        list.appendChild(div);
+      });
+
+      const current = tickets.find(t => t.id === selectedId) || tickets[0];
+      selectedId = current.id;
+      const confClass = current.confidence >= 0.85 ? 'low' : current.confidence >= 0.65 ? 'medium' : 'high';
+
+      document.getElementById('ticket-detail').innerHTML = `
+        <div class="detail-header">
+          <div>
+            <div style="font-size:0.78rem; color:var(--muted); margin-bottom:0.2rem;">${current.id} &middot; ${current.customer}</div>
+            <h2>${current.subject}</h2>
+          </div>
+          <span class="pill ${confClass}">Confidence: ${Math.round(current.confidence * 100)}%</span>
+        </div>
+
+        <div class="detail-section">
+          <h4>Customer Message</h4>
+          <div class="box">${current.body}</div>
+        </div>
+
+        <div class="detail-section" style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
+          <div>
+            <h4>Target Route</h4>
+            <select id="edit-route">
+              <option value="platform-sre" ${current.route === 'platform-sre' ? 'selected' : ''}>platform-sre</option>
+              <option value="billing-ops" ${current.route === 'billing-ops' ? 'selected' : ''}>billing-ops</option>
+              <option value="security-oncall" ${current.route === 'security-oncall' ? 'selected' : ''}>security-oncall</option>
+              <option value="solutions-eng" ${current.route === 'solutions-eng' ? 'selected' : ''}>solutions-eng</option>
+            </select>
+          </div>
+          <div>
+            <h4>Reviewer Note (Optional)</h4>
+            <input id="edit-note" type="text" placeholder="e.g., Verified SLA impact..." />
+          </div>
+        </div>
+
+        <div class="detail-section">
+          <h4>AI Draft Response</h4>
+          <textarea id="edit-draft" rows="4">${current.draft}</textarea>
+        </div>
+
+        <div class="action-bar">
+          <button class="approve" onclick="resolveTicket('${current.id}', 'APPROVED')">Approve &amp; Send</button>
+          <button onclick="resolveTicket('${current.id}', 'EDITED')">Save Edit &amp; Send</button>
+          <button class="escalate" onclick="resolveTicket('${current.id}', 'ESCALATED')">Escalate to On-Call</button>
+        </div>
+      `;
+      updateKPIs();
+    }
+
+    function resolveTicket(id, action) {
+      const t = tickets.find(x => x.id === id);
+      if (!t) return;
+      const finalRoute = document.getElementById('edit-route').value;
+      const note = document.getElementById('edit-note').value || (action === 'APPROVED' ? 'No edits required' : action === 'ESCALATED' ? 'Low confidence / high risk' : 'Manual override');
+
+      auditLog.unshift({
+        ts: new Date().toISOString().replace('T', ' ').slice(0, 19),
+        id: t.id,
+        action,
+        aiRoute: t.route,
+        finalRoute,
+        note
+      });
+
+      tickets = tickets.filter(x => x.id !== id);
+      selectedId = tickets[0]?.id || null;
+      renderQueue();
+      renderAudit();
+    }
+
+    function simulateTicket() {
+      const sample = simulatedPool[Math.floor(Math.random() * simulatedPool.length)];
+      const newTicket = { ...sample, id: 'OPS-' + simCounter++ };
+      tickets.unshift(newTicket);
+      selectedId = newTicket.id;
+      renderQueue();
+    }
+
+    function renderAudit() {
+      const tbody = document.getElementById('audit-tbody');
+      if (auditLog.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted); text-align:center;">No actions logged yet. Approve, edit, or escalate a ticket to populate the audit trail.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = auditLog.map(a => `
+        <tr>
+          <td>${a.ts}</td>
+          <td><strong>${a.id}</strong></td>
+          <td><span class="pill ${a.action === 'APPROVED' ? 'low' : a.action === 'ESCALATED' ? 'high' : 'info'}">${a.action}</span></td>
+          <td>${a.aiRoute}</td>
+          <td>${a.finalRoute}</td>
+          <td>${a.note}</td>
+        </tr>
+      `).join('');
+    }
+
+    function runEvalHarness() {
+      const tbody = document.getElementById('eval-tbody');
+      let passed = 0;
+      tbody.innerHTML = evalCases.map(c => {
+        const ok = c.expected === c.predicted;
+        if (ok) passed++;
+        return `
+          <tr>
+            <td><strong>${c.id}</strong></td>
+            <td>${c.text}</td>
+            <td><code>${c.expected}</code></td>
+            <td><code>${c.predicted}</code></td>
+            <td>${Math.round(c.conf * 100)}%</td>
+            <td><span class="pill ${ok ? 'low' : 'high'}">${ok ? 'PASS' : 'FAIL'}</span></td>
+          </tr>
+        `;
+      }).join('');
+      evalPassCount = passed;
+      updateKPIs();
+    }
+
+    function exportCSV() {
+      if (auditLog.length === 0) {
+        alert('No audit events to export yet. Triage at least one ticket first.');
+        return;
+      }
+      const headers = ['Timestamp', 'TicketID', 'Action', 'AIRoute', 'FinalRoute', 'ReviewerNote'];
+      const rows = auditLog.map(a => [a.ts, a.id, a.action, a.aiRoute, a.finalRoute, `"${a.note.replace(/"/g, '""')}"`].join(','));
+      const csv = [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'opsgate_audit_log.csv';
+      link.click();
+      URL.revokeObjectURL(url);
+    }
+
+    renderQueue();
+    renderAudit();
+    updateKPIs();
+  </script>
+</body>
+</html>
